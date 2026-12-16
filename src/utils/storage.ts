@@ -34,6 +34,8 @@ export const STORAGE_KEYS = {
   theme: "coffee_water_theme",
   waterAmount: "coffee_water_water_amount",
   hardnessSalt: "coffee_water_hardness_salt",
+  secondHardnessSalt: "coffee_water_second_hardness_salt",
+  secondHardnessPercent: "coffee_water_second_hardness_percent",
   bufferSalt: "coffee_water_buffer_salt",
   recipes: "coffee_water_recipes",
   pickerSort: "coffee_water_picker_sort",
@@ -44,6 +46,11 @@ export const STORAGE_KEYS = {
   customKH: "coffee_water_custom_kh",
   lookupHardnessGrams: "coffee_water_lookup_hardness_grams",
   lookupBufferGrams: "coffee_water_lookup_buffer_grams",
+  lookupSecondHardnessGrams: "coffee_water_lookup_second_hardness_grams",
+  concentrateRecipe: "coffee_water_concentrate_recipe",
+  concentrateHardness: "coffee_water_concentrate_hardness",
+  concentrateSecondHardness: "coffee_water_concentrate_second_hardness",
+  concentrateBuffer: "coffee_water_concentrate_buffer",
 } as const;
 
 export function clearAllStorage(): void {

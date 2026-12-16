@@ -10,6 +10,7 @@ import NumberInput from "../components/NumberInput";
 import WaterAmountInput from "../components/WaterAmountInput";
 import UnitToggle from "../components/UnitToggle";
 import ResultCard from "../components/ResultCard";
+import HardnessMixInput from "../components/HardnessMixInput";
 
 // Barista Hustle Water #4 (GH 80 / KH 40 ppm) in 1 L with Epsom salt and baking soda
 const DEFAULT_HARDNESS_GRAMS = 0.197;
@@ -21,20 +22,26 @@ export default function GHKHLookup() {
     waterAmount, setWaterAmount,
     hardnessSaltId, setHardnessSaltId,
     bufferSaltId, setBufferSaltId,
+    secondHardnessSaltId,
   } = usePreferences();
   const [hardnessGrams, setHardnessGrams] = usePersistedState(STORAGE_KEYS.lookupHardnessGrams, DEFAULT_HARDNESS_GRAMS, parseGrams);
   const [bufferGrams, setBufferGrams] = usePersistedState(STORAGE_KEYS.lookupBufferGrams, DEFAULT_BUFFER_GRAMS, parseGrams);
+  const [secondGrams, setSecondGrams] = usePersistedState(STORAGE_KEYS.lookupSecondHardnessGrams, 0, parseGrams);
 
   const hardnessSalt = getHardnessSalt(hardnessSaltId);
   const bufferSalt = getBufferSalt(bufferSaltId);
+  const secondSalt = secondHardnessSaltId ? getHardnessSalt(secondHardnessSaltId) : null;
 
   const results = useMemo(() => {
     const waterLiters = toliters(waterAmount, unit);
+    const mainGH = calcGHKH(hardnessGrams, hardnessSalt.calcAmount, waterLiters);
+    const secondGH = secondSalt ? calcGHKH(secondGrams, secondSalt.calcAmount, waterLiters) : 0;
     return {
-      gh: calcGHKH(hardnessGrams, hardnessSalt.calcAmount, waterLiters),
+      // Each salt adds its own hardness
+      gh: mainGH === null || secondGH === null ? null : mainGH + secondGH,
       kh: calcGHKH(bufferGrams, bufferSalt.calcAmount, waterLiters),
     };
-  }, [unit, waterAmount, hardnessSalt, bufferSalt, hardnessGrams, bufferGrams]);
+  }, [unit, waterAmount, hardnessSalt, secondSalt, bufferSalt, hardnessGrams, secondGrams, bufferGrams]);
 
   return (
     <div className="space-y-6">
@@ -81,6 +88,7 @@ export default function GHKHLookup() {
               onChange={setBufferSaltId}
             />
           </div>
+          <HardnessMixInput />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberInput
@@ -97,6 +105,15 @@ export default function GHKHLookup() {
               onChange={setBufferGrams}
               step={0.001}
             />
+            {secondSalt && (
+              <NumberInput
+                label={`${secondSalt.commonName} used`}
+                unit="g"
+                value={secondGrams}
+                onChange={setSecondGrams}
+                step={0.001}
+              />
+            )}
           </div>
         </div>
 
@@ -107,7 +124,7 @@ export default function GHKHLookup() {
             heading="GH"
             value={results.gh === null ? null : formatNumber(results.gh, 1)}
             valueUnit="ppm as CaCO3"
-            salt={hardnessSalt}
+            salts={secondSalt ? [hardnessSalt, secondSalt] : [hardnessSalt]}
             color="sky"
           />
           <ResultCard
@@ -115,7 +132,7 @@ export default function GHKHLookup() {
             heading="KH"
             value={results.kh === null ? null : formatNumber(results.kh, 1)}
             valueUnit="ppm as CaCO3"
-            salt={bufferSalt}
+            salts={[bufferSalt]}
             color="violet"
           />
         </div>

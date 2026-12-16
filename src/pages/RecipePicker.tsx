@@ -2,7 +2,7 @@ import { useId, useMemo } from "react";
 import { HARDNESS_SALTS, BUFFER_SALTS, getHardnessSalt, getBufferSalt } from "../data/salts";
 import { RECIPES } from "../data/recipes";
 import { FILTER_MAX, filterRecipes } from "../utils/filter";
-import { calcGrams, toliters, formatNumber, formatAmount, unitShort } from "../utils/calculations";
+import { calcGrams, hardnessParts, toliters, formatNumber, formatAmount, unitShort } from "../utils/calculations";
 import { useNavigate } from "react-router-dom";
 import { usePreferences } from "../utils/PreferencesContext";
 import { usePersistedState } from "../utils/usePersistedState";
@@ -12,6 +12,7 @@ import SolutionSelect from "../components/SolutionSelect";
 import WaterAmountInput from "../components/WaterAmountInput";
 import UnitToggle from "../components/UnitToggle";
 import ClipboardButton from "../components/ClipboardButton";
+import HardnessMixInput from "../components/HardnessMixInput";
 
 type SortBy = "name" | "gh-asc" | "gh-desc" | "kh-asc" | "kh-desc";
 const SORTS: SortBy[] = ["name", "gh-asc", "gh-desc", "kh-asc", "kh-desc"];
@@ -35,6 +36,7 @@ export default function RecipePicker() {
     waterAmount, setWaterAmount,
     hardnessSaltId, setHardnessSaltId,
     bufferSaltId, setBufferSaltId,
+    secondHardnessSaltId, secondHardnessPercent,
     customRecipes, removeCustomRecipe,
   } = usePreferences();
 
@@ -50,6 +52,7 @@ export default function RecipePicker() {
   const allRecipes = useMemo(() => [...RECIPES, ...customRecipes], [customRecipes]);
   const hardnessSalt = getHardnessSalt(hardnessSaltId);
   const bufferSalt = getBufferSalt(bufferSaltId);
+  const secondHardnessSalt = secondHardnessSaltId ? getHardnessSalt(secondHardnessSaltId) : null;
   const waterLiters = toliters(waterAmount, unit);
 
   const builtInNames = useMemo(() => new Set(RECIPES.map(r => r.name)), []);
@@ -119,6 +122,7 @@ export default function RecipePicker() {
             onChange={setBufferSaltId}
           />
         </div>
+        <HardnessMixInput />
       </div>
 
       {/* Sorting & Filters Bar */}
@@ -199,7 +203,8 @@ export default function RecipePicker() {
             </button>
           </div>
         ) : displayRecipes.map((recipe) => {
-          const hGrams = calcGrams(hardnessSalt.calcAmount, recipe.gh, waterLiters);
+          const hParts = hardnessParts(hardnessSalt, secondHardnessSalt, secondHardnessPercent, recipe.gh, waterLiters);
+          const mixed = hParts.length > 1;
           const bGrams = calcGrams(bufferSalt.calcAmount, recipe.kh, waterLiters);
           const isCustom = !builtInNames.has(recipe.name);
 
@@ -262,7 +267,7 @@ export default function RecipePicker() {
                       label="Copy"
                       title="Copy Recipe"
                       icon={COPY_ICON}
-                      getText={() => recipeText(recipe, waterAmount, unit, hardnessSalt, bufferSalt, hGrams, bGrams)}
+                      getText={() => recipeText(recipe, waterAmount, unit, hParts, bufferSalt, bGrams)}
                     />
                     <ClipboardButton
                       label="Share"
@@ -275,13 +280,18 @@ export default function RecipePicker() {
                     {formatAmount(waterAmount)} {unitShort(unit)}
                   </span>
                 </div>
-                <div className="flex justify-between items-end">
-                  <span className="text-sm text-gray-500 dark:text-gray-400">{hardnessSalt.commonName} <span className="text-[10px]">(hardness)</span></span>
-                  <div className="text-right">
-                    <span className="text-lg font-bold text-sky-500 dark:text-sky-400">{formatNumber(hGrams)}</span>
-                    <span className="text-xs text-gray-600 dark:text-gray-400 ml-1">g</span>
+                {hParts.map((part) => (
+                  <div key={part.salt.id} className="flex justify-between items-end">
+                    <span className="text-sm text-gray-500 dark:text-gray-400">
+                      {part.salt.commonName}{" "}
+                      <span className="text-[10px]">(hardness{mixed ? `, ${formatAmount(part.share * 100, 1)}%` : ""})</span>
+                    </span>
+                    <div className="text-right">
+                      <span className="text-lg font-bold text-sky-500 dark:text-sky-400">{formatNumber(part.grams)}</span>
+                      <span className="text-xs text-gray-600 dark:text-gray-400 ml-1">g</span>
+                    </div>
                   </div>
-                </div>
+                ))}
                 <div className="flex justify-between items-end">
                   <span className="text-sm text-gray-500 dark:text-gray-400">{bufferSalt.commonName} <span className="text-[10px]">(buffer)</span></span>
                   <div className="text-right">

@@ -5,6 +5,7 @@ const NAV_ITEMS = [
     { to: "/", label: "Recipe Picker" },
     { to: "/custom", label: "Recipe Builder" },
     { to: "/lookup", label: "GH/KH Lookup" },
+    { to: "/concentrate", label: "Concentrates" },
     { to: "/about", label: "About" },
 ];
 

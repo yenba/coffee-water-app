@@ -7,7 +7,8 @@ interface ResultCardProps {
   /** The result, or null to show a dash */
   value: string | null;
   valueUnit: string;
-  salt: Salt;
+  /** The salt (or salts, for a mixed GH) this result is for */
+  salts: Salt[];
   color: "sky" | "violet";
 }
 
@@ -16,7 +17,7 @@ const COLORS = {
   violet: { bar: "from-violet-400 to-purple-500", text: "text-violet-600 dark:text-violet-400" },
 };
 
-export default function ResultCard({ title, heading, value, valueUnit, salt, color }: ResultCardProps) {
+export default function ResultCard({ title, heading, value, valueUnit, salts, color }: ResultCardProps) {
   const c = COLORS[color];
   return (
     <div className="flex flex-col flex-1 items-center justify-center rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 relative overflow-hidden">
@@ -27,8 +28,12 @@ export default function ResultCard({ title, heading, value, valueUnit, salt, col
         {value ?? "—"}
       </output>
       <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{valueUnit}</p>
-      <p className="text-sm font-semibold text-gray-600 dark:text-gray-400 mt-3">{salt.commonName}</p>
-      <p className="text-xs text-gray-500 dark:text-slate-400 font-mono mt-0.5">{salt.formula}</p>
+      {salts.map((salt, i) => (
+        <div key={salt.id} className={i === 0 ? "mt-3 text-center" : "mt-1 text-center"}>
+          <p className="text-sm font-semibold text-gray-600 dark:text-gray-400">{salt.commonName}</p>
+          <p className="text-xs text-gray-500 dark:text-slate-400 font-mono mt-0.5">{salt.formula}</p>
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { HARDNESS_SALTS, BUFFER_SALTS, getHardnessSalt, getBufferSalt } from "../data/salts";
-import { calcGrams, toliters, formatNumber, formatAmount } from "../utils/calculations";
+import { calcGrams, hardnessParts, toliters, formatNumber, formatAmount } from "../utils/calculations";
 import { usePreferences } from "../utils/PreferencesContext";
 import { usePersistedState } from "../utils/usePersistedState";
 import { STORAGE_KEYS } from "../utils/storage";
@@ -12,6 +12,7 @@ import NumberInput from "../components/NumberInput";
 import WaterAmountInput from "../components/WaterAmountInput";
 import UnitToggle from "../components/UnitToggle";
 import ResultCard from "../components/ResultCard";
+import HardnessMixInput from "../components/HardnessMixInput";
 
 type Notice = { kind: "info" | "warning"; text: string } | null;
 
@@ -30,6 +31,7 @@ export default function CustomRecipe() {
     waterAmount, setWaterAmount,
     hardnessSaltId, setHardnessSaltId,
     bufferSaltId, setBufferSaltId,
+    secondHardnessSaltId, secondHardnessPercent,
     saveCustomRecipe,
   } = usePreferences();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -92,14 +94,16 @@ export default function CustomRecipe() {
 
   const hardnessSalt = getHardnessSalt(hardnessSaltId);
   const bufferSalt = getBufferSalt(bufferSaltId);
+  const secondHardnessSalt = secondHardnessSaltId ? getHardnessSalt(secondHardnessSaltId) : null;
 
   const results = useMemo(() => {
     const waterLiters = toliters(waterAmount, unit);
     return {
-      hardnessGrams: calcGrams(hardnessSalt.calcAmount, desiredGH, waterLiters),
+      hardness: hardnessParts(hardnessSalt, secondHardnessSalt, secondHardnessPercent, desiredGH, waterLiters),
       bufferGrams: calcGrams(bufferSalt.calcAmount, desiredKH, waterLiters),
     };
-  }, [unit, waterAmount, hardnessSalt, bufferSalt, desiredGH, desiredKH]);
+  }, [unit, waterAmount, hardnessSalt, secondHardnessSalt, secondHardnessPercent, bufferSalt, desiredGH, desiredKH]);
+  const mixed = results.hardness.length > 1;
 
   return (
     <div className="space-y-6">
@@ -189,6 +193,7 @@ export default function CustomRecipe() {
               onChange={setBufferSaltId}
             />
           </div>
+          <HardnessMixInput />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberInput
@@ -212,20 +217,25 @@ export default function CustomRecipe() {
 
         {/* Right: Live Results panel */}
         <div className="flex flex-col gap-4 min-w-[220px] lg:min-w-[260px]">
-          <ResultCard
-            title="Hardness"
-            heading={`GH ${formatAmount(desiredGH, 1)} ppm`}
-            value={formatNumber(results.hardnessGrams)}
-            valueUnit="grams"
-            salt={hardnessSalt}
-            color="sky"
-          />
+          {results.hardness.map((part) => (
+            <ResultCard
+              key={part.salt.id}
+              title={mixed ? `Hardness (${formatAmount(part.share * 100, 1)}%)` : "Hardness"}
+              heading={mixed
+                ? `GH ${formatAmount(desiredGH * part.share, 1)} of ${formatAmount(desiredGH, 1)} ppm`
+                : `GH ${formatAmount(desiredGH, 1)} ppm`}
+              value={formatNumber(part.grams)}
+              valueUnit="grams"
+              salts={[part.salt]}
+              color="sky"
+            />
+          ))}
           <ResultCard
             title="Buffer"
             heading={`KH ${formatAmount(desiredKH, 1)} ppm`}
             value={formatNumber(results.bufferGrams)}
             valueUnit="grams"
-            salt={bufferSalt}
+            salts={[bufferSalt]}
             color="violet"
           />
         </div>

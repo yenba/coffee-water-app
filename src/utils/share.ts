@@ -1,6 +1,6 @@
 import type { Recipe } from "../data/recipes";
 import type { Salt } from "../data/salts";
-import { formatAmount, formatNumber, unitShort, type Unit } from "./calculations";
+import { formatAmount, formatNumber, unitShort, type HardnessPart, type Unit } from "./calculations";
 import { MAX_NAME_LENGTH, parseHardness } from "./validate";
 
 /** Link that opens the Recipe Builder with this recipe. Works from any path. */
@@ -41,15 +41,18 @@ export function recipeText(
   recipe: Recipe,
   waterAmount: number,
   unit: Unit,
-  hardnessSalt: Salt,
+  hardness: HardnessPart[],
   bufferSalt: Salt,
-  hGrams: number,
   bGrams: number,
 ): string {
+  const mixed = hardness.length > 1;
+  const lines = hardness.map(
+    (p) => `• ${formatNumber(p.grams)}g ${p.salt.commonName}${mixed ? ` (${formatAmount(p.share * 100, 1)}% of GH)` : ""}`,
+  );
   return `💧 ${recipe.name}
 GH: ${formatNumber(recipe.gh, 1)} ppm | KH: ${formatNumber(recipe.kh, 1)} ppm (as CaCO3)
 
 To ${formatAmount(waterAmount)} ${unitShort(unit)} of distilled/RO water, add:
-• ${formatNumber(hGrams)}g ${hardnessSalt.commonName}
+${lines.join("\n")}
 • ${formatNumber(bGrams)}g ${bufferSalt.commonName}`;
 }
