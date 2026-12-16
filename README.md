@@ -6,26 +6,31 @@ This tool helps you calculate how many minerals to add directly into water to ac
 
 ## Features
 
-- **Recipe Picker**: Pick a well-known water recipe from the dropdown and choose your desired water amount. The calculator tells you exactly how many grams of each mineral to add.
-- **Recipe Builder**: Create your own recipe by entering your desired GH and KH values. The calculator figures out how much of each mineral you need.
+- **Recipe Picker**: Browse well-known water recipes as cards. Set your water amount and minerals at the top, and every card shows how many grams of each mineral to add. Sort and filter by GH and KH.
+- **Recipe Builder**: Create your own recipe by entering your desired GH and KH values. Save it and it appears in the Recipe Picker, where you can edit or delete it.
 - **GH/KH Lookup**: The reverse calculator — enter the grams you used and it tells you the resulting GH and KH of your water.
+- **Share links**: The Share button copies a link that opens the recipe in the Recipe Builder.
+- **Preferences**: Units, theme, and backup: download or upload a JSON file, or copy a text code. Custom recipes are stored only in your browser (localStorage), so back them up.
+
+GH and KH are in ppm (mg/L) as CaCO3. Gallons are US gallons. Doses assume distilled or reverse-osmosis water and food-grade salts.
 
 ## Development
 
 This is a React application built with TypeScript and Vite. It uses Tailwind CSS for styling.
 
-### Setup
-
 ```bash
-# Install dependencies
-npm install
-
-# Start the development server
-npm run dev
-
-# Build for production
-npm run build
+npm ci            # install dependencies from the lockfile
+npm run dev       # start the development server
+npm test          # run the tests (Vitest)
+npm run lint      # run ESLint
+npm run build     # type-check and build to dist/
 ```
+
+The build also writes `dist/sw.js` (an offline cache with a file list from the build) and a Content-Security-Policy tag in `dist/index.html`; see `build/pwa-plugin.ts`.
+
+## Deployment
+
+Every push to `main` runs lint, tests and the build, then deploys `dist/` to GitHub Pages (`.github/workflows/deploy.yml`). Pull requests run the same checks without deploying (`.github/workflows/ci.yml`). The site uses relative paths and hash routes, so it works from a custom domain or a GitHub Pages project URL.
 
 ## Links & Resources
 
