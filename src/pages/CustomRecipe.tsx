@@ -1,54 +1,97 @@
-import { useState, useMemo } from "react";
-import { HARDNESS_SALTS, BUFFER_SALTS, getSaltById } from "../data/salts";
-import { calcGrams, toliters, formatNumber } from "../utils/calculations";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { HARDNESS_SALTS, BUFFER_SALTS, getHardnessSalt, getBufferSalt } from "../data/salts";
+import { calcGrams, toliters, formatNumber, formatAmount } from "../utils/calculations";
 import { usePreferences } from "../utils/PreferencesContext";
 import { usePersistedState } from "../utils/usePersistedState";
+import { STORAGE_KEYS } from "../utils/storage";
+import { MAX_NAME_LENGTH, MAX_PPM, parseHardness } from "../utils/validate";
+import { readRecipeParams, type LinkedRecipe } from "../utils/share";
 import { useSearchParams } from "react-router-dom";
 import SolutionSelect from "../components/SolutionSelect";
 import NumberInput from "../components/NumberInput";
 import WaterAmountInput from "../components/WaterAmountInput";
+import UnitToggle from "../components/UnitToggle";
+import ResultCard from "../components/ResultCard";
+
+type Notice = { kind: "info" | "warning"; text: string } | null;
+
+function noticeFor(linked: LinkedRecipe | null, invalidLink: boolean): Notice {
+  if (invalidLink) {
+    return { kind: "warning", text: `This link had GH or KH values that are not numbers from 0 to ${MAX_PPM}. They were ignored.` };
+  }
+  if (!linked) return null;
+  if (linked.editing) return { kind: "info", text: `Editing "${linked.editing}". Saving replaces it.` };
+  return { kind: "info", text: "Loaded from a shared link. Check the values before you mix." };
+}
+
 export default function CustomRecipe() {
   const {
     unit, setUnit,
     waterAmount, setWaterAmount,
     hardnessSaltId, setHardnessSaltId,
     bufferSaltId, setBufferSaltId,
-    addCustomRecipe,
+    saveCustomRecipe,
   } = usePreferences();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const nameId = useId();
 
-  // Persisted state for when no URL params are present
-  const [persistedGH, setPersistedGH] = usePersistedState("coffee_water_custom_gh", 30.0);
-  const [persistedKH, setPersistedKH] = usePersistedState("coffee_water_custom_kh", 70.0);
+  // The builder's own values, kept between visits
+  const [persistedGH, setPersistedGH] = usePersistedState(STORAGE_KEYS.customGH, 30.0, parseHardness);
+  const [persistedKH, setPersistedKH] = usePersistedState(STORAGE_KEYS.customKH, 70.0, parseHardness);
 
-  // URL params override persisted values (for share links and edit flows)
-  const urlGH = searchParams.get("gh");
-  const urlKH = searchParams.get("kh");
-  const urlName = searchParams.get("name");
+  // A share link or an Edit click loads its values once. They live in this
+  // page's state (editable, not saved over the builder's own values) and the
+  // URL parameters are then removed.
+  const [linked, setLinked] = useState<LinkedRecipe | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [recipeName, setRecipeName] = useState("");
+  const paramsKey = searchParams.toString();
+  const [seenParams, setSeenParams] = useState("");
+  if (paramsKey !== seenParams) {
+    setSeenParams(paramsKey);
+    const result = readRecipeParams(searchParams);
+    if (result.kind !== "none") {
+      const recipe = result.kind === "recipe" ? result.recipe : null;
+      setLinked(recipe);
+      setRecipeName(recipe?.name ?? "");
+      setNotice(noticeFor(recipe, result.kind === "invalid"));
+    }
+  }
+  useEffect(() => {
+    if (readRecipeParams(searchParams).kind !== "none") setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
-  const desiredGH = urlGH ? parseFloat(urlGH) : persistedGH;
-  const desiredKH = urlKH ? parseFloat(urlKH) : persistedKH;
-  const setDesiredGH = (v: number) => { setPersistedGH(v); };
-  const setDesiredKH = (v: number) => { setPersistedKH(v); };
+  const desiredGH = linked ? linked.gh : persistedGH;
+  const desiredKH = linked ? linked.kh : persistedKH;
+  const setDesiredGH = (v: number) => (linked ? setLinked({ ...linked, gh: v }) : setPersistedGH(v));
+  const setDesiredKH = (v: number) => (linked ? setLinked({ ...linked, kh: v }) : setPersistedKH(v));
 
-  const [recipeName, setRecipeName] = useState(urlName || "");
   const [saveStatus, setSaveStatus] = useState<"idle" | "success">("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   const handleSaveRecipe = () => {
     if (!recipeName.trim()) return;
-    addCustomRecipe({
-      name: recipeName.trim(),
-      gh: desiredGH,
-      kh: desiredKH,
-    });
+    const result = saveCustomRecipe(
+      { name: recipeName.trim(), gh: desiredGH, kh: desiredKH },
+      linked?.editing ?? undefined,
+    );
+    if (!result.ok) {
+      setSaveError(result.error);
+      return;
+    }
+    setSaveError(null);
+    setRecipeName("");
+    setNotice(null);
+    if (linked) setLinked({ ...linked, editing: null });
     setSaveStatus("success");
-    setTimeout(() => {
-      setSaveStatus("idle");
-      setRecipeName("");
-    }, 2000);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setSaveStatus("idle"), 2000);
   };
 
-  const hardnessSalt = getSaltById(hardnessSaltId);
-  const bufferSalt = getSaltById(bufferSaltId);
+  const hardnessSalt = getHardnessSalt(hardnessSaltId);
+  const bufferSalt = getBufferSalt(bufferSaltId);
 
   const results = useMemo(() => {
     const waterLiters = toliters(waterAmount, unit);
@@ -63,7 +106,7 @@ export default function CustomRecipe() {
       {/* Page Header */}
       <div>
         <h1 className="text-xl font-bold">Coffee Water Recipe Builder</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-gray-600 dark:text-gray-400">
           <a
             href="https://espressoaf.com/guides/water.html"
             target="_blank"
@@ -75,29 +118,47 @@ export default function CustomRecipe() {
         </p>
       </div>
 
+      {notice && (
+        <div
+          role="status"
+          className={`rounded-lg border px-4 py-3 text-sm ${notice.kind === "warning"
+            ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200"
+            : "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/30 dark:text-sky-200"}`}
+        >
+          {notice.text}
+        </div>
+      )}
+
       {/* Recipe Name — prominent at top */}
       <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-800/60 dark:bg-sky-950/30">
-        <label className="block text-sm font-semibold text-sky-700 dark:text-sky-400 mb-2">
+        <label htmlFor={nameId} className="block text-sm font-semibold text-sky-700 dark:text-sky-400 mb-2">
           Recipe Name
         </label>
         <div className="flex gap-3">
           <input
+            id={nameId}
             type="text"
             value={recipeName}
-            onChange={(e) => setRecipeName(e.target.value)}
+            maxLength={MAX_NAME_LENGTH}
+            onChange={(e) => { setRecipeName(e.target.value); setSaveError(null); }}
             onKeyDown={(e) => e.key === "Enter" && handleSaveRecipe()}
             placeholder="e.g., My Espresso Blend, TWW Inspired..."
-            className="flex-1 rounded-lg border border-sky-200 bg-white px-4 py-2.5 text-sm font-medium shadow-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-sky-800/60 dark:bg-slate-800 dark:placeholder:text-slate-500"
+            className="flex-1 rounded-lg border border-sky-200 bg-white px-4 py-2.5 text-sm font-medium shadow-sm placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-sky-800/60 dark:bg-slate-800 dark:placeholder:text-slate-400"
           />
           <button
             type="button"
             onClick={handleSaveRecipe}
-            disabled={!recipeName.trim() || saveStatus === "success"}
-            className="rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-600 disabled:opacity-40 transition-all active:scale-95"
+            disabled={!recipeName.trim()}
+            className="rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-40 transition-all active:scale-95"
           >
-            {saveStatus === "success" ? "✓ Saved!" : "Save Recipe"}
+            {linked?.editing ? "Save Changes" : "Save Recipe"}
           </button>
         </div>
+        <p aria-live="polite" className="mt-2 text-sm min-h-[1.25rem]">
+          {saveError
+            ? <span className="text-red-600 dark:text-red-400">{saveError}</span>
+            : saveStatus === "success" && <span className="text-green-700 dark:text-green-400">✓ Saved!</span>}
+        </p>
       </div>
 
       {/* Two-column layout: controls on left, live results on right */}
@@ -105,20 +166,7 @@ export default function CustomRecipe() {
 
         {/* Left: Controls */}
         <div className="space-y-5 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-
-          {/* Unit toggle */}
-          <div className="flex items-center justify-between pb-4 border-b border-gray-100 dark:border-slate-800">
-            <span className="text-sm font-medium text-gray-600 dark:text-gray-400">
-              Volume Unit: <strong className="capitalize text-sky-500 dark:text-sky-400">{unit}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => setUnit(unit === "liters" ? "gallons" : "liters")}
-              className="text-xs font-medium text-sky-500 hover:underline dark:text-sky-400 cursor-pointer"
-            >
-              Switch to {unit === "liters" ? "Gallons" : "Liters"}
-            </button>
-          </div>
+          <UnitToggle unit={unit} setUnit={setUnit} />
 
           <WaterAmountInput
             label="Water Amount"
@@ -131,13 +179,13 @@ export default function CustomRecipe() {
             <SolutionSelect
               label="Hardness Solution"
               salts={HARDNESS_SALTS}
-              value={hardnessSaltId}
+              value={hardnessSalt.id}
               onChange={setHardnessSaltId}
             />
             <SolutionSelect
               label="Buffer Solution"
               salts={BUFFER_SALTS}
-              value={bufferSaltId}
+              value={bufferSalt.id}
               onChange={setBufferSaltId}
             />
           </div>
@@ -145,14 +193,18 @@ export default function CustomRecipe() {
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberInput
               label="Desired GH (General Hardness)"
+              unit="ppm as CaCO3"
               value={desiredGH}
               onChange={setDesiredGH}
+              max={MAX_PPM}
               step={1}
             />
             <NumberInput
               label="Desired KH (Buffer)"
+              unit="ppm as CaCO3"
               value={desiredKH}
               onChange={setDesiredKH}
+              max={MAX_PPM}
               step={1}
             />
           </div>
@@ -160,33 +212,22 @@ export default function CustomRecipe() {
 
         {/* Right: Live Results panel */}
         <div className="flex flex-col gap-4 min-w-[220px] lg:min-w-[260px]">
-
-
-          {/* GH Result */}
-          <div className="flex flex-col flex-1 items-center justify-center rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-sky-400 to-blue-500"></div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">Hardness</p>
-            <p className="text-2xl font-black text-sky-500 dark:text-sky-400 mb-2">GH <span className="tabular-nums">{desiredGH}</span></p>
-            <p className="text-5xl font-black text-sky-500 dark:text-sky-400 tabular-nums">
-              {formatNumber(results.hardnessGrams)}
-            </p>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">grams</p>
-            <p className="text-sm font-semibold text-gray-500 dark:text-gray-400 mt-3">{hardnessSalt.commonName}</p>
-            <p className="text-[10px] text-gray-300 dark:text-slate-600 font-mono mt-0.5">{hardnessSalt.formula}</p>
-          </div>
-
-          {/* KH Result */}
-          <div className="flex flex-col flex-1 items-center justify-center rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-violet-400 to-purple-500"></div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">Buffer</p>
-            <p className="text-2xl font-black text-violet-500 dark:text-violet-400 mb-2">KH <span className="tabular-nums">{desiredKH}</span></p>
-            <p className="text-5xl font-black text-violet-500 dark:text-violet-400 tabular-nums">
-              {formatNumber(results.bufferGrams)}
-            </p>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">grams</p>
-            <p className="text-sm font-semibold text-gray-500 dark:text-gray-400 mt-3">{bufferSalt.commonName}</p>
-            <p className="text-[10px] text-gray-300 dark:text-slate-600 font-mono mt-0.5">{bufferSalt.formula}</p>
-          </div>
+          <ResultCard
+            title="Hardness"
+            heading={`GH ${formatAmount(desiredGH, 1)} ppm`}
+            value={formatNumber(results.hardnessGrams)}
+            valueUnit="grams"
+            salt={hardnessSalt}
+            color="sky"
+          />
+          <ResultCard
+            title="Buffer"
+            heading={`KH ${formatAmount(desiredKH, 1)} ppm`}
+            value={formatNumber(results.bufferGrams)}
+            valueUnit="grams"
+            salt={bufferSalt}
+            color="violet"
+          />
         </div>
       </div>
     </div>

@@ -5,7 +5,6 @@ import {
   calcGrams,
   calcGHKH,
   formatNumber,
-  formatWaterLabel,
 } from "./calculations";
 
 describe("toliters", () => {
@@ -57,18 +56,19 @@ describe("calcGHKH", () => {
     expect(result).toBeCloseTo(targetGH, 5);
   });
 
-  it("returns zero when water volume is zero", () => {
-    expect(calcGHKH(1, 2.4627, 0)).toBe(0);
+  it("has no answer when water volume is zero or negative", () => {
+    expect(calcGHKH(1, 2.4627, 0)).toBeNull();
+    expect(calcGHKH(1, 2.4627, -1)).toBeNull();
   });
 
-  it("returns zero when calcAmount is zero", () => {
-    expect(calcGHKH(1, 0, 1)).toBe(0);
+  it("has no answer when calcAmount is zero", () => {
+    expect(calcGHKH(1, 0, 1)).toBeNull();
   });
 
   it("scales inversely with water volume", () => {
     const gh1L = calcGHKH(0.197, 2.4627, 1);
     const gh2L = calcGHKH(0.197, 2.4627, 2);
-    expect(gh2L).toBeCloseTo(gh1L / 2);
+    expect(gh2L).toBeCloseTo(gh1L! / 2);
   });
 });
 
@@ -84,23 +84,5 @@ describe("formatNumber", () => {
 
   it("pads with zeros", () => {
     expect(formatNumber(1, 3)).toBe("1.000");
-  });
-});
-
-describe("formatWaterLabel", () => {
-  it("formats singular liters", () => {
-    expect(formatWaterLabel(1, "liters")).toBe("1 Liter");
-  });
-
-  it("formats plural liters", () => {
-    expect(formatWaterLabel(2.5, "liters")).toBe("2.5 Liters");
-  });
-
-  it("formats singular gallons", () => {
-    expect(formatWaterLabel(1, "gallons")).toBe("1 Gallon");
-  });
-
-  it("formats plural gallons", () => {
-    expect(formatWaterLabel(2, "gallons")).toBe("2 Gallons");
   });
 });

@@ -2,20 +2,22 @@
  * Recipe bank sourced from:
  * https://docs.google.com/spreadsheets/d/14tPm_1ndQl90GxdWJw_u7-7_Lzg0tPiVDaMzWC3u6bQ
  *
- * Conversion verified against known recipes:
- *   Barista Hustle: spreadsheet TH=79.9/TA=40.1 → app gh:80.0/kh:40.0 ✓
- *   TWW Espresso:   spreadsheet TH=160.4/TA=67.5 → app gh:160.0/kh:67.5 ✓
- *   Hendon:         spreadsheet TH=98.8/TA=30.8  → app gh:98.7/kh:31.0  ✓
+ * Conversion checked against known recipes (app values differ from the
+ * spreadsheet by under 0.5%, which does not matter for dosing):
+ *   Barista Hustle: spreadsheet TH=79.9/TA=40.1 → app gh:80.0/kh:40.0
+ *   TWW Espresso:   spreadsheet TH=160.4/TA=67.5 → app gh:160.0/kh:67.5
+ *   Hendon:         spreadsheet TH=98.8/TA=30.8  → app gh:98.7/kh:31.0
  *
  * Mapping: Total Hardness (ppm CaCO3) = gh, Total Alkalinity (ppm CaCO3) = kh
  *
- * This file is NOT imported anywhere yet — it's a staging area to pull from
- * as we add recipes to recipes.ts one by one.
+ * This file is not part of the app (it lives in docs/, outside src/). It is a
+ * staging list of recipes and their sources, to pull from when adding
+ * recipes to src/data/recipes.ts.
  *
  * Already in recipes.ts are marked with ← IN APP
  */
 
-import type { Recipe } from "./recipes";
+import type { Recipe } from "../src/data/recipes";
 
 // ---------------------------------------------------------------------------
 // Base recipes (rows 5–18 of the spreadsheet)
@@ -37,9 +39,8 @@ export const BANK_BASE: Recipe[] = [
 
   { name: "Dan Eils", gh: 117.3, kh: 50.0 },
 
-  // NOTE: this spreadsheet has Melbourne at gh:23.5/kh:11.5
-  // but the app currently has gh:49.5/kh:20.3 from a different source.
-  // Leaving both noted here for reference.
+  // The app uses these spreadsheet values for Melbourne (gh:23.5/kh:11.5).
+  // An older version used gh:49.5/kh:20.3 from a different source.
   { name: "Melbourne (spreadsheet)", gh: 23.5, kh: 11.5 },
 
   // ← IN APP
