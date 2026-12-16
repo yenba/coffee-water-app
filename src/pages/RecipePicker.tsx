@@ -1,14 +1,32 @@
-import { useMemo } from "react";
-import { HARDNESS_SALTS, BUFFER_SALTS, getSaltById } from "../data/salts";
+import { useId, useMemo } from "react";
+import { HARDNESS_SALTS, BUFFER_SALTS, getHardnessSalt, getBufferSalt } from "../data/salts";
 import { RECIPES } from "../data/recipes";
-import { calcGrams, toliters, formatNumber } from "../utils/calculations";
+import { FILTER_MAX, filterRecipes } from "../utils/filter";
+import { calcGrams, toliters, formatNumber, formatAmount, unitShort } from "../utils/calculations";
 import { useNavigate } from "react-router-dom";
 import { usePreferences } from "../utils/PreferencesContext";
 import { usePersistedState } from "../utils/usePersistedState";
+import { STORAGE_KEYS } from "../utils/storage";
+import { buildShareUrl, recipeText } from "../utils/share";
 import SolutionSelect from "../components/SolutionSelect";
 import WaterAmountInput from "../components/WaterAmountInput";
-import CopyRecipeButton from "../components/CopyRecipeButton";
-import ShareLinkButton from "../components/ShareLinkButton";
+import UnitToggle from "../components/UnitToggle";
+import ClipboardButton from "../components/ClipboardButton";
+
+type SortBy = "name" | "gh-asc" | "gh-desc" | "kh-asc" | "kh-desc";
+const SORTS: SortBy[] = ["name", "gh-asc", "gh-desc", "kh-asc", "kh-desc"];
+
+const parseSort = (v: unknown): SortBy | null => (SORTS.includes(v as SortBy) ? (v as SortBy) : null);
+const parseBool = (v: unknown): boolean | null => (typeof v === "boolean" ? v : null);
+const parseSlider = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= FILTER_MAX ? v : null;
+
+const COPY_ICON = (
+  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+);
+const LINK_ICON = (
+  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+);
 
 export default function RecipePicker() {
   const navigate = useNavigate();
@@ -21,21 +39,24 @@ export default function RecipePicker() {
   } = usePreferences();
 
   // Sorting and Filtering State (persisted per-page)
-  const [sortBy, setSortBy] = usePersistedState<"name" | "gh-asc" | "gh-desc" | "kh-asc" | "kh-desc">("coffee_water_picker_sort", "gh-asc");
-  const [showCustomFirst, setShowCustomFirst] = usePersistedState("coffee_water_picker_custom_first", true);
-  const [maxGH, setMaxGH] = usePersistedState("coffee_water_picker_max_gh", 300);
-  const [maxKH, setMaxKH] = usePersistedState("coffee_water_picker_max_kh", 300);
+  const [sortBy, setSortBy] = usePersistedState<SortBy>(STORAGE_KEYS.pickerSort, "gh-asc", parseSort);
+  const [showCustomFirst, setShowCustomFirst] = usePersistedState(STORAGE_KEYS.pickerCustomFirst, true, parseBool);
+  const [maxGH, setMaxGH] = usePersistedState(STORAGE_KEYS.pickerMaxGH, FILTER_MAX, parseSlider);
+  const [maxKH, setMaxKH] = usePersistedState(STORAGE_KEYS.pickerMaxKH, FILTER_MAX, parseSlider);
+  const sortId = useId();
+  const ghId = useId();
+  const khId = useId();
 
   const allRecipes = useMemo(() => [...RECIPES, ...customRecipes], [customRecipes]);
-  const hardnessSalt = getSaltById(hardnessSaltId);
-  const bufferSalt = getSaltById(bufferSaltId);
+  const hardnessSalt = getHardnessSalt(hardnessSaltId);
+  const bufferSalt = getBufferSalt(bufferSaltId);
   const waterLiters = toliters(waterAmount, unit);
 
   const builtInNames = useMemo(() => new Set(RECIPES.map(r => r.name)), []);
 
   const displayRecipes = useMemo(() => {
     // 1. Filter
-    const filtered = allRecipes.filter(r => r.gh <= maxGH && r.kh <= maxKH);
+    const filtered = filterRecipes(allRecipes, maxGH, maxKH);
 
     // 2. Sort
     filtered.sort((a, b) => {
@@ -76,18 +97,7 @@ export default function RecipePicker() {
       </div>
 
       <div className="space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between pb-4 border-b border-gray-100 dark:border-slate-800">
-          <span className="text-sm font-medium text-gray-600 dark:text-gray-400">
-            Volume Unit: <strong className="capitalize text-sky-500 dark:text-sky-400">{unit}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => setUnit(unit === "liters" ? "gallons" : "liters")}
-            className="text-xs font-medium text-sky-500 hover:underline dark:text-sky-400 cursor-pointer"
-          >
-            Switch to {unit === "liters" ? "Gallons" : "Liters"}
-          </button>
-        </div>
+        <UnitToggle unit={unit} setUnit={setUnit} />
 
         <div className="grid gap-4 sm:grid-cols-3">
           <WaterAmountInput
@@ -99,13 +109,13 @@ export default function RecipePicker() {
           <SolutionSelect
             label="Hardness Solution"
             salts={HARDNESS_SALTS}
-            value={hardnessSaltId}
+            value={hardnessSalt.id}
             onChange={setHardnessSaltId}
           />
           <SolutionSelect
             label="Buffer Solution"
             salts={BUFFER_SALTS}
-            value={bufferSaltId}
+            value={bufferSalt.id}
             onChange={setBufferSaltId}
           />
         </div>
@@ -114,10 +124,11 @@ export default function RecipePicker() {
       {/* Sorting & Filters Bar */}
       <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-2">
-          <label className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">Sort By:</label>
+          <label htmlFor={sortId} className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">Sort By:</label>
           <select
+            id={sortId}
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as "name" | "gh-asc" | "gh-desc" | "kh-asc" | "kh-desc")}
+            onChange={(e) => setSortBy(parseSort(e.target.value) ?? "gh-asc")}
             className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800 w-40"
           >
             <option value="name">Name (A-Z)</option>
@@ -141,13 +152,15 @@ export default function RecipePicker() {
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center shrink-0">
           <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
-              Max GH: <span className="font-bold text-sky-500 w-8 inline-block text-right">{maxGH >= 300 ? 'Any' : maxGH}</span>
+            <label htmlFor={ghId} className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
+              Max GH: <span className="font-bold text-sky-600 dark:text-sky-400 w-8 inline-block text-right">{maxGH >= FILTER_MAX ? 'Any' : maxGH}</span>
             </label>
             <input
+              id={ghId}
               type="range"
               min="0"
-              max="300"
+              max={FILTER_MAX}
+              aria-valuetext={maxGH >= FILTER_MAX ? "Any" : `${maxGH} ppm`}
               step="10"
               value={maxGH}
               onChange={(e) => setMaxGH(parseInt(e.target.value))}
@@ -156,13 +169,15 @@ export default function RecipePicker() {
           </div>
 
           <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
-              Max KH: <span className="font-bold text-sky-500 w-8 inline-block text-right">{maxKH >= 300 ? 'Any' : maxKH}</span>
+            <label htmlFor={khId} className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
+              Max KH: <span className="font-bold text-sky-600 dark:text-sky-400 w-8 inline-block text-right">{maxKH >= FILTER_MAX ? 'Any' : maxKH}</span>
             </label>
             <input
+              id={khId}
               type="range"
               min="0"
-              max="300"
+              max={FILTER_MAX}
+              aria-valuetext={maxKH >= FILTER_MAX ? "Any" : `${maxKH} ppm`}
               step="10"
               value={maxKH}
               onChange={(e) => setMaxKH(parseInt(e.target.value))}
@@ -177,7 +192,7 @@ export default function RecipePicker() {
           <div className="col-span-full py-12 text-center text-gray-500 dark:text-gray-400">
             <p>No recipes match your current filters.</p>
             <button
-              onClick={() => { setMaxGH(300); setMaxKH(300); }}
+              onClick={() => { setMaxGH(FILTER_MAX); setMaxKH(FILTER_MAX); }}
               className="mt-2 text-sky-500 hover:underline"
             >
               Clear Filters
@@ -205,6 +220,7 @@ export default function RecipePicker() {
                         searchParams.set("name", recipe.name);
                         searchParams.set("gh", recipe.gh.toString());
                         searchParams.set("kh", recipe.kh.toString());
+                        searchParams.set("edit", "1");
                         navigate(`/custom?${searchParams.toString()}`);
                       }}
                       className="text-sky-400 hover:text-sky-600 dark:text-sky-500 dark:hover:text-sky-400 transition-colors p-1 rounded-md hover:bg-sky-50 dark:hover:bg-sky-900/30"
@@ -215,7 +231,11 @@ export default function RecipePicker() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => removeCustomRecipe(recipe.name)}
+                      onClick={() => {
+                        if (window.confirm(`Delete "${recipe.name}"? This cannot be undone.`)) {
+                          removeCustomRecipe(recipe.name);
+                        }
+                      }}
                       className="text-red-400 hover:text-red-600 dark:text-red-500 dark:hover:text-red-400 transition-colors p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-900/30"
                       aria-label={`Delete ${recipe.name}`}
                       title="Delete Custom Recipe"
@@ -228,43 +248,45 @@ export default function RecipePicker() {
 
               <div className="flex gap-2 mb-4">
                 <span className="inline-flex items-center rounded-md bg-sky-50 px-2 py-1 text-xs font-semibold text-sky-600 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/10 dark:text-sky-400 dark:ring-sky-500/20">
-                  GH {formatNumber(recipe.gh, 1)}
+                  GH {formatNumber(recipe.gh, 1)} ppm
                 </span>
                 <span className="inline-flex items-center rounded-md bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-600 ring-1 ring-inset ring-violet-500/20 dark:bg-violet-500/10 dark:text-violet-400 dark:ring-violet-500/20">
-                  KH {formatNumber(recipe.kh, 1)}
+                  KH {formatNumber(recipe.kh, 1)} ppm
                 </span>
               </div>
 
               <div className="mt-auto space-y-3 pt-4 border-t border-gray-100 dark:border-slate-800">
                 <div className="flex justify-between items-end mb-2">
                   <div className="flex gap-1.5">
-                    <CopyRecipeButton
-                        recipe={recipe}
-                        waterAmount={waterAmount}
-                        unit={unit}
-                        hardnessSalt={hardnessSalt}
-                        bufferSalt={bufferSalt}
-                        hGrams={hGrams}
-                        bGrams={bGrams}
+                    <ClipboardButton
+                      label="Copy"
+                      title="Copy Recipe"
+                      icon={COPY_ICON}
+                      getText={() => recipeText(recipe, waterAmount, unit, hardnessSalt, bufferSalt, hGrams, bGrams)}
                     />
-                    <ShareLinkButton recipe={recipe} />
+                    <ClipboardButton
+                      label="Share"
+                      title="Copy Shareable Link"
+                      icon={LINK_ICON}
+                      getText={() => buildShareUrl(recipe)}
+                    />
                   </div>
-                  <span className="text-xs text-gray-400 dark:text-gray-500">
-                    {formatNumber(waterAmount, 1)} {unit === "liters" ? "L" : "gal"}
+                  <span className="text-xs text-gray-600 dark:text-gray-400">
+                    {formatAmount(waterAmount)} {unitShort(unit)}
                   </span>
                 </div>
                 <div className="flex justify-between items-end">
                   <span className="text-sm text-gray-500 dark:text-gray-400">{hardnessSalt.commonName} <span className="text-[10px]">(hardness)</span></span>
                   <div className="text-right">
                     <span className="text-lg font-bold text-sky-500 dark:text-sky-400">{formatNumber(hGrams)}</span>
-                    <span className="text-xs text-gray-400 ml-1">g</span>
+                    <span className="text-xs text-gray-600 dark:text-gray-400 ml-1">g</span>
                   </div>
                 </div>
                 <div className="flex justify-between items-end">
                   <span className="text-sm text-gray-500 dark:text-gray-400">{bufferSalt.commonName} <span className="text-[10px]">(buffer)</span></span>
                   <div className="text-right">
                     <span className="text-lg font-bold text-violet-500 dark:text-violet-400">{formatNumber(bGrams)}</span>
-                    <span className="text-xs text-gray-400 ml-1">g</span>
+                    <span className="text-xs text-gray-600 dark:text-gray-400 ml-1">g</span>
                   </div>
                 </div>
               </div>

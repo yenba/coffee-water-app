@@ -3,7 +3,12 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+}
+
+/* Native controls (scrollbars, sliders, selects) follow the app theme, not the OS */
+.dark {
+  color-scheme: dark;
 }
 
 body {

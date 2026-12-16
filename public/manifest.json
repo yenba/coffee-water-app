@@ -1,18 +1,21 @@
 {
+  "id": "./",
   "name": "Coffee Water App",
   "short_name": "Coffee Water",
-  "start_url": "/",
+  "description": "Calculate how many grams of minerals to add to distilled or RO water for coffee water recipes.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#020617",
   "theme_color": "#0ea5e9",
   "icons": [
     {
-      "src": "/icon-192.png",
+      "src": "icon-192.png",
       "type": "image/png",
       "sizes": "192x192"
     },
     {
-      "src": "/icon-512.png",
+      "src": "icon-512.png",
       "type": "image/png",
       "sizes": "512x512"
     }

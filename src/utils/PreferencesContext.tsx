@@ -1,10 +1,26 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Recipe } from "../data/recipes";
+import type { Unit } from "./calculations";
+import { clearAllStorage, safeGet, safeSet, STORAGE_KEYS } from "./storage";
+import {
+  isBuiltInName,
+  parseAmount,
+  parseJSON,
+  parseRecipe,
+  parseRecipeList,
+  parseSaltId,
+  parseTheme,
+  parseUnit,
+  type Theme,
+} from "./validate";
+import { encodeBackupCode, toBackupJSON, type BackupData, type ImportPlan } from "./backup";
 
-export type Unit = "liters" | "gallons";
-export type Theme = "system" | "light" | "dark";
+export type { Unit } from "./calculations";
+export type { Theme } from "./validate";
+
+export type SaveResult = { ok: true } | { ok: false; error: string };
 
 interface PreferencesContextType {
     unit: Unit;
@@ -18,12 +34,12 @@ interface PreferencesContextType {
     bufferSaltId: string;
     setBufferSaltId: (id: string) => void;
     customRecipes: Recipe[];
-    addCustomRecipe: (recipe: Recipe) => void;
+    /** Save a recipe. `replaceName` is the recipe being edited, so a rename replaces it. */
+    saveCustomRecipe: (recipe: Recipe, replaceName?: string) => SaveResult;
     removeCustomRecipe: (recipeName: string) => void;
-    exportData: () => string;
+    exportCode: () => string;
     exportJSON: () => string;
-    importData: (dataString: string) => boolean;
-    importJSON: (dataString: string) => boolean;
+    applyImport: (plan: ImportPlan) => void;
     resetToDefaults: () => void;
 }
 
@@ -33,251 +49,154 @@ const DEFAULT_WATER_AMOUNT = 1.0;
 const DEFAULT_HARDNESS_SALT_ID = "epsom-salt";
 const DEFAULT_BUFFER_SALT_ID = "baking-soda";
 
+const loadRecipes = (text: string | null): Recipe[] =>
+    parseRecipeList(parseJSON(text))?.recipes ?? [];
+
 const PreferencesContext = createContext<PreferencesContextType | undefined>(undefined);
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-    const [unit, setUnitState] = useState<Unit>(() => {
-        const saved = localStorage.getItem("coffee_water_unit");
-        return (saved as Unit) || DEFAULT_UNIT;
-    });
+    const [unit, setUnitState] = useState<Unit>(
+        () => parseUnit(safeGet(STORAGE_KEYS.unit)) ?? DEFAULT_UNIT);
+    const [theme, setThemeState] = useState<Theme>(
+        () => parseTheme(safeGet(STORAGE_KEYS.theme)) ?? DEFAULT_THEME);
+    const [waterAmount, setWaterAmountState] = useState<number>(
+        () => parseAmount(safeGet(STORAGE_KEYS.waterAmount)) ?? DEFAULT_WATER_AMOUNT);
+    const [hardnessSaltId, setHardnessSaltIdState] = useState<string>(
+        () => parseSaltId(safeGet(STORAGE_KEYS.hardnessSalt), "hardness") ?? DEFAULT_HARDNESS_SALT_ID);
+    const [bufferSaltId, setBufferSaltIdState] = useState<string>(
+        () => parseSaltId(safeGet(STORAGE_KEYS.bufferSalt), "buffer") ?? DEFAULT_BUFFER_SALT_ID);
+    const [customRecipes, setCustomRecipesState] = useState<Recipe[]>(
+        () => loadRecipes(safeGet(STORAGE_KEYS.recipes)));
 
-    const [theme, setThemeState] = useState<Theme>(() => {
-        const saved = localStorage.getItem("coffee_water_theme");
-        return (saved as Theme) || DEFAULT_THEME;
-    });
-
-    const [waterAmount, setWaterAmountState] = useState<number>(() => {
-        const saved = localStorage.getItem("coffee_water_water_amount");
-        if (saved !== null) {
-            const parsed = parseFloat(saved);
-            return isNaN(parsed) ? DEFAULT_WATER_AMOUNT : parsed;
-        }
-        return DEFAULT_WATER_AMOUNT;
-    });
-
-    const [hardnessSaltId, setHardnessSaltIdState] = useState<string>(() => {
-        return localStorage.getItem("coffee_water_hardness_salt") || DEFAULT_HARDNESS_SALT_ID;
-    });
-
-    const [bufferSaltId, setBufferSaltIdState] = useState<string>(() => {
-        return localStorage.getItem("coffee_water_buffer_salt") || DEFAULT_BUFFER_SALT_ID;
-    });
-
-    const [customRecipes, setCustomRecipesState] = useState<Recipe[]>(() => {
-        const saved = localStorage.getItem("coffee_water_recipes");
-        try {
-            return saved ? JSON.parse(saved) : [];
-        } catch {
-            return [];
-        }
-    });
-
-    const setUnit = (newUnit: Unit) => {
+    const setUnit = useCallback((newUnit: Unit) => {
         setUnitState(newUnit);
-        localStorage.setItem("coffee_water_unit", newUnit);
-    };
+        safeSet(STORAGE_KEYS.unit, newUnit);
+    }, []);
 
-    const setTheme = (newTheme: Theme) => {
+    const setTheme = useCallback((newTheme: Theme) => {
         setThemeState(newTheme);
-        localStorage.setItem("coffee_water_theme", newTheme);
-    };
+        safeSet(STORAGE_KEYS.theme, newTheme);
+    }, []);
 
-    const setWaterAmount = (amount: number) => {
-        const clamped = isNaN(amount) || amount < 0 ? DEFAULT_WATER_AMOUNT : amount;
-        setWaterAmountState(clamped);
-        localStorage.setItem("coffee_water_water_amount", String(clamped));
-    };
+    /** Invalid amounts (zero, negative, not a number) are ignored, not replaced. */
+    const setWaterAmount = useCallback((amount: number) => {
+        const valid = parseAmount(amount);
+        if (valid === null) return;
+        setWaterAmountState(valid);
+        safeSet(STORAGE_KEYS.waterAmount, String(valid));
+    }, []);
 
-    const setHardnessSaltId = (id: string) => {
-        setHardnessSaltIdState(id);
-        localStorage.setItem("coffee_water_hardness_salt", id);
-    };
+    const setHardnessSaltId = useCallback((id: string) => {
+        const valid = parseSaltId(id, "hardness");
+        if (valid === null) return;
+        setHardnessSaltIdState(valid);
+        safeSet(STORAGE_KEYS.hardnessSalt, valid);
+    }, []);
 
-    const setBufferSaltId = (id: string) => {
-        setBufferSaltIdState(id);
-        localStorage.setItem("coffee_water_buffer_salt", id);
-    };
+    const setBufferSaltId = useCallback((id: string) => {
+        const valid = parseSaltId(id, "buffer");
+        if (valid === null) return;
+        setBufferSaltIdState(valid);
+        safeSet(STORAGE_KEYS.bufferSalt, valid);
+    }, []);
 
-    const addCustomRecipe = (recipe: Recipe) => {
-        const newRecipes = [...customRecipes.filter((r) => r.name !== recipe.name), recipe];
-        setCustomRecipesState(newRecipes);
-        localStorage.setItem("coffee_water_recipes", JSON.stringify(newRecipes));
-    };
+    const updateRecipes = useCallback((update: (prev: Recipe[]) => Recipe[]) => {
+        setCustomRecipesState((prev) => {
+            const next = update(prev);
+            safeSet(STORAGE_KEYS.recipes, JSON.stringify(next));
+            return next;
+        });
+    }, []);
 
-    const removeCustomRecipe = (recipeName: string) => {
-        const newRecipes = customRecipes.filter((r) => r.name !== recipeName);
-        setCustomRecipesState(newRecipes);
-        localStorage.setItem("coffee_water_recipes", JSON.stringify(newRecipes));
-    };
-
-    const exportData = () => {
-        const data = {
-            unit,
-            theme,
-            waterAmount,
-            hardnessSaltId,
-            bufferSaltId,
-            customRecipes,
-        };
-        return btoa(JSON.stringify(data));
-    };
-
-    const exportJSON = () => {
-        const data = {
-            unit,
-            theme,
-            waterAmount,
-            hardnessSaltId,
-            bufferSaltId,
-            customRecipes,
-        };
-        return JSON.stringify(data, null, 2);
-    };
-
-    const isValidUnit = (v: unknown): v is Unit =>
-        v === "liters" || v === "gallons";
-
-    const isValidTheme = (v: unknown): v is Theme =>
-        v === "system" || v === "light" || v === "dark";
-
-    const isValidRecipe = (v: unknown): v is Recipe =>
-        typeof v === "object" && v !== null &&
-        typeof (v as Record<string, unknown>).name === "string" &&
-        typeof (v as Record<string, unknown>).gh === "number" &&
-        typeof (v as Record<string, unknown>).kh === "number";
-
-    const importSharedFields = (data: Record<string, unknown>) => {
-        if (isValidUnit(data.unit)) setUnit(data.unit);
-        if (isValidTheme(data.theme)) setTheme(data.theme);
-        if (typeof data.waterAmount === "number" && !isNaN(data.waterAmount) && data.waterAmount > 0) {
-            setWaterAmount(data.waterAmount);
+    const saveCustomRecipe = useCallback((recipe: Recipe, replaceName?: string): SaveResult => {
+        const valid = parseRecipe(recipe);
+        if (!valid) return { ok: false, error: "GH and KH must be numbers from 0 to 1000, and the name must not be empty." };
+        if (isBuiltInName(valid.name)) {
+            return { ok: false, error: `"${valid.name}" is a built-in recipe. Choose another name.` };
         }
-        if (typeof data.hardnessSaltId === "string" && data.hardnessSaltId) {
-            setHardnessSaltId(data.hardnessSaltId);
-        }
-        if (typeof data.bufferSaltId === "string" && data.bufferSaltId) {
-            setBufferSaltId(data.bufferSaltId);
-        }
-        if (Array.isArray(data.customRecipes) && data.customRecipes.every(isValidRecipe)) {
-            setCustomRecipesState(data.customRecipes);
-            localStorage.setItem("coffee_water_recipes", JSON.stringify(data.customRecipes));
-        }
-    };
+        const drop = new Set([valid.name.toLowerCase()]);
+        if (replaceName) drop.add(replaceName.toLowerCase());
+        updateRecipes((prev) => [...prev.filter((r) => !drop.has(r.name.toLowerCase())), valid]);
+        return { ok: true };
+    }, [updateRecipes]);
 
-    const importData = (dataString: string) => {
-        try {
-            const data = JSON.parse(atob(dataString));
-            importSharedFields(data);
-            return true;
-        } catch (e) {
-            console.error("Failed to import data", e);
-            return false;
-        }
-    };
+    const removeCustomRecipe = useCallback((recipeName: string) => {
+        updateRecipes((prev) => prev.filter((r) => r.name !== recipeName));
+    }, [updateRecipes]);
 
-    const importJSON = (dataString: string) => {
-        try {
-            const data = JSON.parse(dataString);
-            importSharedFields(data);
-            return true;
-        } catch (e) {
-            console.error("Failed to import JSON data", e);
-            return false;
-        }
-    };
+    const backupData = useCallback((): BackupData => ({
+        unit, theme, waterAmount, hardnessSaltId, bufferSaltId, customRecipes,
+    }), [unit, theme, waterAmount, hardnessSaltId, bufferSaltId, customRecipes]);
 
-    const resetToDefaults = () => {
-        setUnit(DEFAULT_UNIT);
-        setTheme(DEFAULT_THEME);
-        setWaterAmount(DEFAULT_WATER_AMOUNT);
-        setHardnessSaltId(DEFAULT_HARDNESS_SALT_ID);
-        setBufferSaltId(DEFAULT_BUFFER_SALT_ID);
+    const exportCode = useCallback(() => encodeBackupCode(backupData()), [backupData]);
+    const exportJSON = useCallback(() => toBackupJSON(backupData(), true), [backupData]);
+
+    const applyImport = useCallback((plan: ImportPlan) => {
+        const v = plan.values;
+        if (v.unit) setUnit(v.unit);
+        if (v.theme) setTheme(v.theme);
+        if (v.waterAmount !== undefined) setWaterAmount(v.waterAmount);
+        if (v.hardnessSaltId) setHardnessSaltId(v.hardnessSaltId);
+        if (v.bufferSaltId) setBufferSaltId(v.bufferSaltId);
+        if (plan.customRecipes) {
+            const recipes = plan.customRecipes;
+            updateRecipes(() => recipes);
+        }
+    }, [setUnit, setTheme, setWaterAmount, setHardnessSaltId, setBufferSaltId, updateRecipes]);
+
+    const resetToDefaults = useCallback(() => {
+        clearAllStorage();
+        setUnitState(DEFAULT_UNIT);
+        setThemeState(DEFAULT_THEME);
+        setWaterAmountState(DEFAULT_WATER_AMOUNT);
+        setHardnessSaltIdState(DEFAULT_HARDNESS_SALT_ID);
+        setBufferSaltIdState(DEFAULT_BUFFER_SALT_ID);
         setCustomRecipesState([]);
-        localStorage.setItem("coffee_water_recipes", JSON.stringify([]));
-        // Clear page-specific persisted settings
-        localStorage.removeItem("coffee_water_picker_sort");
-        localStorage.removeItem("coffee_water_picker_custom_first");
-        localStorage.removeItem("coffee_water_picker_max_gh");
-        localStorage.removeItem("coffee_water_picker_max_kh");
-        localStorage.removeItem("coffee_water_custom_gh");
-        localStorage.removeItem("coffee_water_custom_kh");
-        localStorage.removeItem("coffee_water_lookup_hardness_grams");
-        localStorage.removeItem("coffee_water_lookup_buffer_grams");
-    };
+    }, []);
 
-    // Handle Theme application
+    // Apply the theme (index.html sets it before first paint; this keeps it current)
     useEffect(() => {
-        const root = document.documentElement;
-        // Clear previous theme classes
-        root.classList.remove("dark");
-
-        let effectiveTheme = theme;
-
-        // Resolve system theme
-        if (theme === "system") {
-            effectiveTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        }
-
-        // Apply specific theme classes
-        if (effectiveTheme === "dark") {
-            root.classList.add("dark");
-        }
-    }, [theme]);
-
-    // Listen for system theme changes if set to system
-    useEffect(() => {
-        if (theme !== "system") return;
-
-        const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-        const handleChange = () => {
-            const root = document.documentElement;
-            root.classList.remove("dark");
-            if (mediaQuery.matches) {
-                root.classList.add("dark");
-            }
+        const media = window.matchMedia("(prefers-color-scheme: dark)");
+        const apply = () => {
+            const dark = theme === "dark" || (theme === "system" && media.matches);
+            document.documentElement.classList.toggle("dark", dark);
         };
-
-        mediaQuery.addEventListener("change", handleChange);
-        return () => mediaQuery.removeEventListener("change", handleChange);
+        apply();
+        if (theme !== "system") return;
+        media.addEventListener("change", apply);
+        return () => media.removeEventListener("change", apply);
     }, [theme]);
 
-    // Handle cross-tab sync
+    // Changes made in another tab, checked like everything else
     useEffect(() => {
         const handleStorage = (e: StorageEvent) => {
-            if (e.key === "coffee_water_unit") setUnitState((e.newValue as Unit) || DEFAULT_UNIT);
-            if (e.key === "coffee_water_theme") setThemeState((e.newValue as Theme) || DEFAULT_THEME);
-            if (e.key === "coffee_water_water_amount") {
-                const parsed = parseFloat(e.newValue || "");
-                setWaterAmountState(isNaN(parsed) || parsed < 0 ? DEFAULT_WATER_AMOUNT : parsed);
-            }
-            if (e.key === "coffee_water_hardness_salt") setHardnessSaltIdState(e.newValue || DEFAULT_HARDNESS_SALT_ID);
-            if (e.key === "coffee_water_buffer_salt") setBufferSaltIdState(e.newValue || DEFAULT_BUFFER_SALT_ID);
-            if (e.key === "coffee_water_recipes") {
-                try {
-                    setCustomRecipesState(e.newValue ? JSON.parse(e.newValue) : []);
-                } catch {
-                    setCustomRecipesState([]);
-                }
+            switch (e.key) {
+                case STORAGE_KEYS.unit: setUnitState(parseUnit(e.newValue) ?? DEFAULT_UNIT); break;
+                case STORAGE_KEYS.theme: setThemeState(parseTheme(e.newValue) ?? DEFAULT_THEME); break;
+                case STORAGE_KEYS.waterAmount: setWaterAmountState(parseAmount(e.newValue) ?? DEFAULT_WATER_AMOUNT); break;
+                case STORAGE_KEYS.hardnessSalt: setHardnessSaltIdState(parseSaltId(e.newValue, "hardness") ?? DEFAULT_HARDNESS_SALT_ID); break;
+                case STORAGE_KEYS.bufferSalt: setBufferSaltIdState(parseSaltId(e.newValue, "buffer") ?? DEFAULT_BUFFER_SALT_ID); break;
+                case STORAGE_KEYS.recipes: setCustomRecipesState(loadRecipes(e.newValue)); break;
             }
         };
         window.addEventListener("storage", handleStorage);
         return () => window.removeEventListener("storage", handleStorage);
     }, []);
 
-    return (
-        <PreferencesContext.Provider value={{
-            unit, setUnit,
-            theme, setTheme,
-            waterAmount, setWaterAmount,
-            hardnessSaltId, setHardnessSaltId,
-            bufferSaltId, setBufferSaltId,
-            customRecipes, addCustomRecipe, removeCustomRecipe,
-            exportData, exportJSON, importData, importJSON,
-            resetToDefaults
-        }}>
-            {children}
-        </PreferencesContext.Provider>
-    );
+    const value = useMemo(() => ({
+        unit, setUnit,
+        theme, setTheme,
+        waterAmount, setWaterAmount,
+        hardnessSaltId, setHardnessSaltId,
+        bufferSaltId, setBufferSaltId,
+        customRecipes, saveCustomRecipe, removeCustomRecipe,
+        exportCode, exportJSON, applyImport,
+        resetToDefaults,
+    }), [unit, setUnit, theme, setTheme, waterAmount, setWaterAmount, hardnessSaltId,
+        setHardnessSaltId, bufferSaltId, setBufferSaltId, customRecipes, saveCustomRecipe,
+        removeCustomRecipe, exportCode, exportJSON, applyImport, resetToDefaults]);
+
+    return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }
 
 export function usePreferences() {

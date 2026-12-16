@@ -1,48 +1,42 @@
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { parseJSON } from "./validate";
+import { safeGet, safeSet } from "./storage";
 
 /**
- * Drop-in replacement for useState that persists to localStorage.
- * Follows the same pattern as PreferencesContext: lazy init + sync write.
+ * useState that is saved to localStorage as JSON. `validate` checks the
+ * stored value on load and on changes from other tabs; anything it rejects
+ * (returns null for) falls back to the default.
  */
 export function usePersistedState<T>(
   key: string,
-  defaultValue: T
+  defaultValue: T,
+  validate: (v: unknown) => T | null,
 ): [T, (value: T | ((prev: T) => T)) => void] {
-  const [state, setState] = useState<T>(() => {
-    try {
-      const saved = localStorage.getItem(key);
-      if (saved === null) return defaultValue;
-      return JSON.parse(saved) as T;
-    } catch {
-      return defaultValue;
-    }
-  });
+  const [state, setState] = useState<T>(() => validate(parseJSON(safeGet(key))) ?? defaultValue);
+  const current = useRef(state);
+
+  useEffect(() => {
+    current.current = state;
+  }, [state]);
 
   const setPersistedState = useCallback(
     (value: T | ((prev: T) => T)) => {
-      setState((prev) => {
-        const next = value instanceof Function ? value(prev) : value;
-        localStorage.setItem(key, JSON.stringify(next));
-        return next;
-      });
+      const next = value instanceof Function ? value(current.current) : value;
+      current.current = next;
+      setState(next);
+      safeSet(key, JSON.stringify(next));
     },
-    [key]
+    [key],
   );
 
-  // Cross-tab sync (mirrors PreferencesContext pattern)
+  // Changes made in another tab
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === key) {
-        try {
-          setState(e.newValue !== null ? JSON.parse(e.newValue) : defaultValue);
-        } catch {
-          setState(defaultValue);
-        }
-      }
+      if (e.key === key) setState(validate(parseJSON(e.newValue)) ?? defaultValue);
     };
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
-  }, [key, defaultValue]);
+  }, [key, defaultValue, validate]);
 
   return [state, setPersistedState];
 }

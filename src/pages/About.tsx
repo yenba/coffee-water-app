@@ -94,6 +94,23 @@ export default function About() {
           </div>
         </Section>
 
+        <Section title="Units and assumptions">
+          <div className="space-y-3 text-sm text-gray-700 dark:text-gray-300">
+            <p>
+              GH (general hardness) and KH (alkalinity, or buffer) are in{" "}
+              <strong>ppm as CaCO3</strong>, which is the same as mg/L as CaCO3. Most
+              coffee water recipes use this unit. Aquarium test kits often report German
+              degrees instead: 1 °dH = 17.85 ppm as CaCO3, so 80 ppm is about 4.5 °dGH.
+            </p>
+            <p>
+              The doses assume you start from water with almost no minerals (distilled or
+              reverse osmosis) and use food-grade salts. Gallons are US gallons (3.785 L).
+              Calcium chloride comes in two forms: check your bag and pick anhydrous
+              (CaCl2) or dihydrate (CaCl2·2H2O), because the doses differ by about 25%.
+            </p>
+          </div>
+        </Section>
+
         <Section title="Links &amp; Resources">
           <ul className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
             <li>
@@ -143,7 +160,7 @@ export default function About() {
               </ExtLink>
             </li>
           </ul>
-          <p className="text-xs text-gray-500 dark:text-gray-400 pt-2">
+          <p className="text-xs text-gray-600 dark:text-gray-400 pt-2">
             Huge thanks to y'all for doing the hard math and science!
           </p>
         </Section>
