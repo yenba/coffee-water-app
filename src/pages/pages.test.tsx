@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { PreferencesProvider } from "../utils/PreferencesContext";
 import CustomRecipe from "./CustomRecipe";
 import RecipePicker from "./RecipePicker";
+import Concentrate from "./Concentrate";
 import { STORAGE_KEYS } from "../utils/storage";
 
 function renderAt(path: string) {
@@ -67,5 +68,78 @@ describe("damaged storage", () => {
     window.localStorage.setItem(STORAGE_KEYS.recipes, '{"oops":true}');
     renderAt("/");
     expect(screen.getByText("Dr. Pavlis")).toBeTruthy();
+  });
+});
+
+describe("mixed hardness salts", () => {
+  it("shows both salts on a recipe card and carries over to the builder", () => {
+    window.localStorage.setItem(STORAGE_KEYS.recipes, JSON.stringify([{ name: "My Water", gh: 80, kh: 40 }]));
+    renderAt("/");
+    fireEvent.change(screen.getByLabelText("Second Hardness Salt"), { target: { value: "calcium-chloride" } });
+    expect((screen.getByLabelText(/GH From Second Salt/) as HTMLInputElement).value).toBe("30");
+    expect(screen.getAllByText(/hardness, 70%/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/hardness, 30%/).length).toBeGreaterThan(0);
+    expect(window.localStorage.getItem(STORAGE_KEYS.secondHardnessSalt)).toBe("calcium-chloride");
+  });
+
+  it("clears the second salt when it becomes the main salt", () => {
+    window.localStorage.setItem(STORAGE_KEYS.secondHardnessSalt, "calcium-chloride");
+    renderAt("/custom");
+    expect(screen.getByText("Hardness (70%)")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Hardness Solution"), { target: { value: "calcium-chloride" } });
+    expect(screen.queryByText("Hardness (70%)")).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_KEYS.secondHardnessSalt)).toBeNull();
+  });
+});
+
+describe("Concentrates page", () => {
+  function renderConcentrate() {
+    return render(
+      <PreferencesProvider>
+        <MemoryRouter initialEntries={["/concentrate"]}>
+          <Routes>
+            <Route path="/concentrate" element={<Concentrate />} />
+          </Routes>
+        </MemoryRouter>
+      </PreferencesProvider>,
+    );
+  }
+
+  it("gives mL of each concentrate for the chosen recipe", () => {
+    window.localStorage.setItem(STORAGE_KEYS.recipes, JSON.stringify([{ name: "Test Water", gh: 80, kh: 40 }]));
+    renderConcentrate();
+    fireEvent.change(screen.getByLabelText("Recipe"), { target: { value: "Test Water" } });
+
+    // 80 ppm GH in 1 L is 0.197 g Epsom salt; 10 g in 500 mL is 0.02 g/mL
+    const hardness = screen.getByRole("region", { name: "Hardness concentrate" });
+    expect(hardness.querySelector("output")?.textContent).toBe("9.85");
+    expect(hardness.textContent).toContain("One bottle makes about 50.8 L");
+    const buffer = screen.getByRole("region", { name: "Buffer concentrate" });
+    expect(buffer.querySelector("output")?.textContent).toBe("3.36");
+    expect(window.localStorage.getItem(STORAGE_KEYS.concentrateRecipe)).toBe('"Test Water"');
+  });
+
+  it("follows a stronger bottle", () => {
+    window.localStorage.setItem(STORAGE_KEYS.recipes, JSON.stringify([{ name: "Test Water", gh: 80, kh: 40 }]));
+    window.localStorage.setItem(STORAGE_KEYS.concentrateRecipe, '"Test Water"');
+    renderConcentrate();
+    const hardness = screen.getByRole("region", { name: "Hardness concentrate" });
+    const salt = hardness.querySelectorAll("input")[1];
+    fireEvent.change(salt, { target: { value: "20" } });
+    expect(hardness.querySelector("output")?.textContent).toBe("4.93");
+  });
+
+  it("shows a dash for an empty bottle", () => {
+    renderConcentrate();
+    const buffer = screen.getByRole("region", { name: "Buffer concentrate" });
+    fireEvent.change(buffer.querySelectorAll("input")[1], { target: { value: "0" } });
+    expect(buffer.querySelector("output")?.textContent).toBe("—");
+  });
+
+  it("adds a bottle for a second hardness salt", () => {
+    window.localStorage.setItem(STORAGE_KEYS.secondHardnessSalt, "calcium-chloride");
+    renderConcentrate();
+    expect(screen.getByRole("region", { name: "Hardness (70% of GH) concentrate" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Hardness (30% of GH) concentrate" })).toBeTruthy();
   });
 });

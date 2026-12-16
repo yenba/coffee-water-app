@@ -6,6 +6,7 @@ import type { Recipe } from "../data/recipes";
 import type { Unit } from "./calculations";
 import {
   parseAmount,
+  parsePercent,
   parseRecipeList,
   parseSaltId,
   parseTheme,
@@ -21,6 +22,9 @@ export interface BackupData {
   waterAmount: number;
   hardnessSaltId: string;
   bufferSaltId: string;
+  /** Added after version 1 shipped; older backups leave them out */
+  secondHardnessSaltId?: string | null;
+  secondHardnessPercent?: number;
   customRecipes: Recipe[];
 }
 
@@ -60,7 +64,10 @@ export interface ImportPlan {
   rejected: string[];
 }
 
-const FIELDS = ["unit", "theme", "waterAmount", "hardnessSaltId", "bufferSaltId", "customRecipes"] as const;
+const FIELDS = [
+  "unit", "theme", "waterAmount", "hardnessSaltId", "bufferSaltId",
+  "secondHardnessSaltId", "secondHardnessPercent", "customRecipes",
+] as const;
 
 /**
  * Check a parsed backup. Returns null when it is not a backup at all (not an
@@ -90,6 +97,17 @@ export function planImport(raw: unknown): ImportPlan | null {
   take("waterAmount", "water amount", parseAmount(data.waterAmount));
   take("hardnessSaltId", "hardness salt", parseSaltId(data.hardnessSaltId, "hardness"));
   take("bufferSaltId", "buffer salt", parseSaltId(data.bufferSaltId, "buffer"));
+  // null is a valid value here: no second salt
+  if ("secondHardnessSaltId" in data) {
+    const id = data.secondHardnessSaltId;
+    const valid = id === null ? null : parseSaltId(id, "hardness");
+    if (id !== null && valid === null) plan.rejected.push("second hardness salt");
+    else {
+      plan.values.secondHardnessSaltId = valid;
+      plan.applied.push("second hardness salt");
+    }
+  }
+  take("secondHardnessPercent", "second hardness share", parsePercent(data.secondHardnessPercent));
 
   if ("customRecipes" in data) {
     const list = parseRecipeList(data.customRecipes);

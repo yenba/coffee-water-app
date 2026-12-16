@@ -4,6 +4,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import RecipePicker from "./pages/RecipePicker";
 import CustomRecipe from "./pages/CustomRecipe";
 import GHKHLookup from "./pages/GHKHLookup";
+import Concentrate from "./pages/Concentrate";
 import About from "./pages/About";
 import Preferences from "./pages/Preferences";
 
@@ -18,6 +19,7 @@ export default function App() {
             <Route path="/" element={<RecipePicker />} />
             <Route path="/custom" element={<CustomRecipe />} />
             <Route path="/lookup" element={<GHKHLookup />} />
+            <Route path="/concentrate" element={<Concentrate />} />
             <Route path="/about" element={<About />} />
             <Route path="/preferences" element={<Preferences />} />
           </Routes>

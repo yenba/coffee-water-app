@@ -54,6 +54,24 @@ export function parseName(v: unknown): string | null {
   return name && name.length <= MAX_NAME_LENGTH ? name : null;
 }
 
+/** A percent: finite, 0 to 100. */
+export function parsePercent(v: unknown): number | null {
+  const n = toNumber(v);
+  return n !== null && n >= 0 && n <= 100 ? n : null;
+}
+
+/**
+ * A concentrate bottle: volume in mL and grams dissolved, neither negative.
+ * Zero is kept (the page shows a dash) so a field being retyped is not lost.
+ */
+export function parseBottle(v: unknown): { volumeMl: number; grams: number } | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const b = v as Record<string, unknown>;
+  const volumeMl = parseGrams(b.volumeMl);
+  const grams = parseGrams(b.grams);
+  return volumeMl !== null && grams !== null ? { volumeMl, grams } : null;
+}
+
 export function parseUnit(v: unknown): Unit | null {
   return v === "liters" || v === "gallons" ? v : null;
 }

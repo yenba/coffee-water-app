@@ -9,6 +9,8 @@ This tool helps you calculate how many minerals to add directly into water to ac
 - **Recipe Picker**: Browse well-known water recipes as cards. Set your water amount and minerals at the top, and every card shows how many grams of each mineral to add. Sort and filter by GH and KH.
 - **Recipe Builder**: Create your own recipe by entering your desired GH and KH values. Save it and it appears in the Recipe Picker, where you can edit or delete it.
 - **GH/KH Lookup**: The reverse calculator — enter the grams you used and it tells you the resulting GH and KH of your water.
+- **Mixed hardness salts**: Pick a second hardness salt and the percent of GH it supplies, for example 70% Epsom salt and 30% calcium chloride. Every page uses the split.
+- **Concentrates**: Small doses are hard to weigh. Dissolve a larger amount of each salt in a bottle, enter the bottle size and the grams you dissolved, and the page gives the mL of each concentrate to add. The 500 mL and 10 g it starts with are only starting values; enter your own.
 - **Share links**: The Share button copies a link that opens the recipe in the Recipe Builder.
 - **Preferences**: Units, theme, and backup: download or upload a JSON file, or copy a text code. Custom recipes are stored only in your browser (localStorage), so back them up.
 
@@ -47,3 +49,7 @@ Made possible by the fantastic work of:
 - **Jonathan Gagné**
 
 Huge thanks to y'all for doing the hard math and science!
+
+## License
+
+[MIT](LICENSE). The recipes and formulas come from the people and sources credited above.
