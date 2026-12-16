@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { contentSecurityPolicy, serviceWorker } from './build/pwa-plugin'
+import { contentSecurityPolicy, serviceWorker } from './build/pwa-plugin.ts'
 
 // https://vite.dev/config/
 export default defineConfig({
